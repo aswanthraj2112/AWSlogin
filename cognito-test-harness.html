@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AWS Cognito Authenticator Test Harness</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@aws-amplify/ui-react@3.1.14/styles.css"
+    />
+    <style>
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        background: radial-gradient(circle at top, #1f2937, #0f172a);
+        color: #f9fafb;
+      }
+      code,
+      pre {
+        font-family: "Fira Code", "Source Code Pro", Menlo, Monaco, Consolas,
+          "Liberation Mono", "Courier New", monospace;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen">
+    <div id="root" class="min-h-screen"></div>
+
+    <!-- React and Babel -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- AWS Amplify -->
+    <script src="https://cdn.jsdelivr.net/npm/aws-amplify@5.3.7/dist/aws-amplify.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@aws-amplify/ui-react@3.1.14/dist/aws-amplify-ui-react.min.js"></script>
+
+    <script type="text/babel">
+      const { Amplify } = window.aws_amplify;
+      const { Authenticator } = window.AmplifyUIReact;
+
+      // 🔧 Update these Cognito settings with your environment-specific values.
+      //    You can find them in the AWS Cognito console under:
+      //    - Region:        "General settings" panel (upper-right corner).
+      //    - User Pool ID:  "General settings" > "Pool details".
+      //    - App Client ID: "App integration" > "App client list".
+      const cognitoConfig = {
+        region: "YOUR_AWS_REGION",
+        userPoolId: "YOUR_USER_POOL_ID",
+        userPoolWebClientId: "YOUR_APP_CLIENT_ID",
+      };
+
+      Amplify.configure({
+        Auth: {
+          region: cognitoConfig.region,
+          userPoolId: cognitoConfig.userPoolId,
+          userPoolWebClientId: cognitoConfig.userPoolWebClientId,
+          authenticationFlowType: "USER_SRP_AUTH",
+        },
+      });
+
+      const formFields = {
+        signUp: {
+          username: {
+            label: "Username",
+            placeholder: "Enter username",
+            isRequired: true,
+            type: "text",
+            order: 1,
+          },
+          email: {
+            label: "Email",
+            placeholder: "Enter email",
+            isRequired: true,
+            type: "email",
+            order: 2,
+          },
+          password: {
+            label: "Password",
+            placeholder: "Enter password",
+            isRequired: true,
+            type: "password",
+            order: 3,
+          },
+        },
+      };
+
+      const decodeJwtPayload = (token) => {
+        if (!token) return null;
+        try {
+          const payloadPart = token.split(".")[1];
+          const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+          const padded = normalized.padEnd(normalized.length + (4 - (normalized.length % 4)) % 4, "=");
+          const decoded = atob(padded);
+          return JSON.parse(decoded);
+        } catch (error) {
+          console.error("Failed to decode JWT payload", error);
+          return { error: "Unable to decode access token payload." };
+        }
+      };
+
+      const HighlightBadge = ({ children }) => (
+        <div className="rounded-lg border border-purple-400 bg-purple-900/40 px-4 py-2 text-sm font-semibold text-purple-100 shadow-lg">
+          {children}
+        </div>
+      );
+
+      const Dashboard = ({ user, signOut }) => {
+        const username = user?.username ?? "Unknown user";
+        const email = user?.attributes?.email ?? "Not provided";
+        const groups =
+          user?.signInUserSession?.accessToken?.payload?.["cognito:groups"] ?? [];
+        const accessToken = user?.signInUserSession?.getAccessToken?.().getJwtToken?.();
+        const tokenPayload =
+          user?.signInUserSession?.accessToken?.payload ?? decodeJwtPayload(accessToken);
+        const isAdmin = Array.isArray(groups) && groups.includes("admin-users");
+
+        return (
+          <div className="min-h-screen bg-gray-900/80 py-12">
+            <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6">
+              <header className="flex flex-col gap-4 rounded-2xl border border-gray-700 bg-gray-800/70 p-8 shadow-xl backdrop-blur">
+                <div className="flex flex-col gap-2">
+                  <p className="text-sm uppercase tracking-widest text-indigo-400">
+                    Cognito Authenticated
+                  </p>
+                  <h1 className="text-3xl font-bold text-white">
+                    Welcome back, <span className="text-indigo-300">{username}</span>
+                  </h1>
+                  <p className="text-gray-300">
+                    Use this dashboard to inspect Cognito user attributes, group memberships,
+                    and JWT access tokens for debugging and QA verification.
+                  </p>
+                </div>
+                {isAdmin && (
+                  <div className="rounded-xl border border-yellow-400 bg-yellow-500/10 p-4 text-yellow-100">
+                    <p className="font-semibold uppercase tracking-wide">Admin Access Confirmed</p>
+                    <p className="text-sm text-yellow-200">
+                      The signed-in user belongs to the <strong>admin-users</strong> group.
+                    </p>
+                  </div>
+                )}
+                <button
+                  onClick={signOut}
+                  className="mt-4 inline-flex w-full items-center justify-center rounded-lg bg-red-600 px-6 py-3 text-sm font-semibold text-white shadow hover:bg-red-500 focus:outline-none focus:ring-2 focus:ring-red-400 focus:ring-offset-2 focus:ring-offset-gray-800 md:w-auto"
+                >
+                  Sign out
+                </button>
+              </header>
+
+              <main className="grid gap-6 lg:grid-cols-2">
+                <section className="space-y-4 rounded-2xl border border-gray-700 bg-gray-800/70 p-6 shadow-lg backdrop-blur">
+                  <h2 className="text-xl font-semibold text-white">User details</h2>
+                  <div className="space-y-3 text-sm text-gray-200">
+                    <div>
+                      <p className="text-xs uppercase tracking-widest text-gray-400">Email</p>
+                      <p className="text-base font-medium text-white">{email}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-widest text-gray-400">Groups</p>
+                      {groups && groups.length > 0 ? (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {groups.map((group) => (
+                            <HighlightBadge key={group}>{group}</HighlightBadge>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-base font-medium text-white">None</p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="space-y-4 rounded-2xl border border-gray-700 bg-gray-800/70 p-6 shadow-lg backdrop-blur lg:col-span-1">
+                  <h2 className="text-xl font-semibold text-white">Decoded Access Token</h2>
+                  <p className="text-sm text-gray-300">
+                    Inspect the JWT payload returned by Cognito after authentication. Use this to
+                    validate claims like <code>cognito:groups</code>, <code>scope</code>,
+                    and <code>exp</code>.
+                  </p>
+                  <pre className="max-h-96 overflow-auto rounded-xl bg-gray-900/90 p-4 text-xs leading-relaxed text-green-300">
+{JSON.stringify(tokenPayload ?? { message: "Access token unavailable." }, null, 2)}
+                  </pre>
+                </section>
+              </main>
+            </div>
+          </div>
+        );
+      };
+
+      const App = () => {
+        const isConfigured = Object.values(cognitoConfig).every(
+          (value) => typeof value === "string" && !value.startsWith("YOUR_")
+        );
+
+        return (
+          <div className="flex min-h-screen items-center justify-center">
+            <div className="mx-auto w-full max-w-5xl px-4 py-12">
+              <div className="mb-8 text-center">
+                <h1 className="text-4xl font-extrabold text-white">
+                  AWS Cognito Authentication Test Harness
+                </h1>
+                <p className="mt-3 text-lg text-gray-300">
+                  Configure your User Pool details below, then use the Amplify Authenticator to
+                  test sign-up, sign-in, MFA, and JWT validation flows in seconds.
+                </p>
+              </div>
+              {!isConfigured && (
+                <div className="mb-8 rounded-2xl border border-amber-500/60 bg-amber-500/10 p-5 text-left text-amber-100">
+                  <h2 className="text-lg font-semibold">Configuration required</h2>
+                  <p className="mt-2 text-sm text-amber-200">
+                    Update the <code>cognitoConfig</code> object near the top of this file with your
+                    AWS Region, User Pool ID, and App Client ID before signing in.
+                  </p>
+                </div>
+              )}
+              <Authenticator formFields={formFields} components={{
+                SignIn: {
+                  Header() {
+                    return (
+                      <div className="mb-6 text-center text-white">
+                        <h2 className="text-2xl font-semibold">Sign in to your account</h2>
+                        <p className="text-sm text-gray-300">
+                          Enter your username and password. MFA codes will be requested if enabled.
+                        </p>
+                      </div>
+                    );
+                  },
+                },
+                SignUp: {
+                  Header() {
+                    return (
+                      <div className="mb-6 text-center text-white">
+                        <h2 className="text-2xl font-semibold">Create a new account</h2>
+                        <p className="text-sm text-gray-300">
+                          Complete sign-up to receive a verification code by email.
+                        </p>
+                      </div>
+                    );
+                  },
+                },
+                ConfirmSignUp: {
+                  Header() {
+                    return (
+                      <div className="mb-6 text-center text-white">
+                        <h2 className="text-2xl font-semibold">Verify your email</h2>
+                        <p className="text-sm text-gray-300">
+                          Enter the code sent to your inbox to activate your account.
+                        </p>
+                      </div>
+                    );
+                  },
+                },
+                SetupTOTP: {
+                  Header() {
+                    return (
+                      <div className="mb-6 text-center text-white">
+                        <h2 className="text-2xl font-semibold">Set up MFA</h2>
+                        <p className="text-sm text-gray-300">
+                          Scan the QR code with your authenticator app, then enter the verification code.
+                        </p>
+                      </div>
+                    );
+                  },
+                },
+                ConfirmSignIn: {
+                  Header() {
+                    return (
+                      <div className="mb-6 text-center text-white">
+                        <h2 className="text-2xl font-semibold">Enter your MFA code</h2>
+                        <p className="text-sm text-gray-300">
+                          Provide the code from your authenticator app to continue.
+                        </p>
+                      </div>
+                    );
+                  },
+                },
+              }}>
+                {({ signOut, user }) => <Dashboard user={user} signOut={signOut} />}
+              </Authenticator>
+            </div>
+          </div>
+        );
+      };
+
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
